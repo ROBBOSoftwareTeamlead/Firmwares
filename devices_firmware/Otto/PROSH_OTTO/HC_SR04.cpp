@@ -42,6 +42,8 @@ unsigned int HC_SR04::getRange(bool units){
 
 void HC_SR04::_echo_isr(){
   HC_SR04* _this=HC_SR04::instance();
+  // Замер уже окончен: фронт от помехи моторов переписал бы _start, и getRange() дал бы ложное 255
+  if(_this->_finished) return;
 
   switch(digitalRead(_this->_echo)){
     case HIGH:

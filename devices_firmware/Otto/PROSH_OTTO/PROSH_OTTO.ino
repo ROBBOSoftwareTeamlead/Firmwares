@@ -1,4 +1,4 @@
-#define FIRMWARE_VERSION "00004"
+#define FIRMWARE_VERSION "00005"
 #include "Arduino.h"
 #include "HC_SR04.h"
 #include <EEPROM.h>
@@ -6,17 +6,8 @@
 
 #define SERIAL_SPEED 57600
 #define SERIAL_ADDRESS 0
-#define data 2
-#define clock 4
-#define FAST 0
-#define VERY_FAST 5
-#define NORMAL 10
-#define SLOW 20
-#define VERY_SLOW 30
+#define SERIAL_RAW_SIZE 50
 #define ECHO_INT 0
-
-#define PIN_BLUE_0 0
-#define PIN_BLUE_1 1
 
 #define PIN_R 3
 #define PIN_G 5
@@ -35,17 +26,11 @@
 #define PIN_RIGHT_FOOT 15
 #define PIN_LEFT_LEG 16
 #define PIN_RIGHT_LEG 17
-#define PIN_LEFT_HAND 6
-#define PIN_RIGHT_HAND 7
+#define PIN_LEFT_HAND 7
+#define PIN_RIGHT_HAND 8
 
 #define PIN_MICROPHONE A7
 
-#define TRIM_LEFT_LEG 0
-#define TRIM_RIGHT_LEG 0
-#define TRIM_LEFT_FOOT 0
-#define TRIM_RIGHT_FOOT 0
-
-char chararrSerialRaw[50];
 char chararrModel[21];
 char chararrVersion[21];
 char chararrPart[21];
@@ -53,63 +38,16 @@ char chararrSerial[21];
 int MODEL_ID;
 unsigned char i;
 
-unsigned char j;
-
-int notes[] = {262, 277, 294, 311, 330, 349, 370, 392, 415, 440, 466, 494, 523,
-               554, 587, 622, 659, 698, 740, 784, 831, 880, 932, 988, 1047};
-
 byte commandState;
 const byte COMMAND_STATE_WAITING_COMMAND = 0;
-const byte COMMAND_STATE_WAITING_COMMAND_TYPE = 1;
 const byte COMMAND_STATE_WAITING_DATA = 2;
 const byte COMMAND_STATE_WAITING_CRC = 3;
-const byte COMMAND_STATE_EXECUTING = 4;
+// Байты одной команды приходят подряд: пауза дольше — обрывок (обрыв USB, мусор при подборе скорости хостом)
+#define COMMAND_BYTE_TIMEOUT_MS 50
 
-unsigned long startMillis = millis(); // Start of sample window
 ///////////////////////////////////////////////////////////////////////MATRIX
 unsigned char now_led[8] = {0, 0, 0, 0, 0, 0, 0, 0};
 
-unsigned char disp1[50][8] = {
-    0x0,  0x7C, 0xFE, 0x82, 0x82, 0xFE, 0x7C, 0x0,  // 0
-    0x0,  0x0,  0x2,  0xFE, 0xFE, 0x42, 0x0,  0x0,  // 1
-    0x0,  0x62, 0xF2, 0x92, 0x9A, 0xCE, 0x46, 0x0,  // 2
-    0x0,  0x6C, 0xFE, 0x92, 0x92, 0xC6, 0x44, 0x0,  // 3
-    0x8,  0xFE, 0xFE, 0xC8, 0x68, 0x38, 0x18, 0x0,  // 4
-    0x0,  0x9C, 0xBE, 0xA2, 0xA2, 0xE6, 0xE4, 0x0,  // 5
-    0x30, 0x48, 0x44, 0x22, 0x22, 0x44, 0x48, 0x30, // рисунок сердца
-    0x00, 0x10, 0x18, 0x14, 0x14, 0x18, 0x10, 0x00, // узкая улыбка
-    0x10, 0x18, 0x14, 0x14, 0x14, 0x14, 0x18, 0x10, // широкая улыбка
-    0x00, 0x10, 0x28, 0x44, 0x44, 0x28, 0x10, 0x00, // буква 0
-    0x0,  0x7C, 0xFE, 0x82, 0x82, 0xFE, 0x7C, 0x0,  // 0
-    0x0,  0x0,  0x2,  0xFE, 0xFE, 0x42, 0x0,  0x0,  // 1
-    0x0,  0x62, 0xF2, 0x92, 0x9A, 0xCE, 0x46, 0x0,  // 2
-    0x0,  0x6C, 0xFE, 0x92, 0x92, 0xC6, 0x44, 0x0,  // 3
-    0x8,  0xFE, 0xFE, 0xC8, 0x68, 0x38, 0x18, 0x0,  // 4
-    0x0,  0x9C, 0xBE, 0xA2, 0xA2, 0xE6, 0xE4, 0x0,  // 5
-    0x30, 0x48, 0x44, 0x22, 0x22, 0x44, 0x48, 0x30, // рисунок сердца
-    0x00, 0x10, 0x18, 0x14, 0x14, 0x18, 0x10, 0x00, // узкая улыбка
-    0x10, 0x18, 0x14, 0x14, 0x14, 0x14, 0x18, 0x10, // широкая улыбка
-    0x00, 0x10, 0x28, 0x44, 0x44, 0x28, 0x10, 0x00, // буква 0
-    0x0,  0x7C, 0xFE, 0x82, 0x82, 0xFE, 0x7C, 0x0,  // 0
-    0x0,  0x0,  0x2,  0xFE, 0xFE, 0x42, 0x0,  0x0,  // 1
-    0x0,  0x62, 0xF2, 0x92, 0x9A, 0xCE, 0x46, 0x0,  // 2
-    0x0,  0x6C, 0xFE, 0x92, 0x92, 0xC6, 0x44, 0x0,  // 3
-    0x8,  0xFE, 0xFE, 0xC8, 0x68, 0x38, 0x18, 0x0,  // 4
-    0x0,  0x9C, 0xBE, 0xA2, 0xA2, 0xE6, 0xE4, 0x0,  // 5
-    0x30, 0x48, 0x44, 0x22, 0x22, 0x44, 0x48, 0x30, // рисунок сердца
-    0x00, 0x10, 0x18, 0x14, 0x14, 0x18, 0x10, 0x00, // узкая улыбка
-    0x10, 0x18, 0x14, 0x14, 0x14, 0x14, 0x18, 0x10, // широкая улыбка
-    0x00, 0x10, 0x28, 0x44, 0x44, 0x28, 0x10, 0x00, // буква 0
-    0x0,  0x0,  0x2,  0xFE, 0xFE, 0x42, 0x0,  0x0,  // 1
-    0x0,  0x62, 0xF2, 0x92, 0x9A, 0xCE, 0x46, 0x0,  // 2
-    0x0,  0x6C, 0xFE, 0x92, 0x92, 0xC6, 0x44, 0x0,  // 3
-    0x8,  0xFE, 0xFE, 0xC8, 0x68, 0x38, 0x18, 0x0,  // 4
-    0x0,  0x9C, 0xBE, 0xA2, 0xA2, 0xE6, 0xE4, 0x0,  // 5
-    0x30, 0x48, 0x44, 0x22, 0x22, 0x44, 0x48, 0x30, // рисунок сердца
-    0x00, 0x10, 0x18, 0x14, 0x14, 0x18, 0x10, 0x00, // узкая улыбка
-    0x10, 0x18, 0x14, 0x14, 0x14, 0x14, 0x18, 0x10, // широкая улыбка
-    0x00, 0x10, 0x28, 0x44, 0x44, 0x28, 0x10, 0x00, // буква 0
-};
 void Write_Max7219_byte(unsigned char DATA) {
   unsigned char i;
   digitalWrite(PIN_MATRIX_CS, LOW);
@@ -144,47 +82,34 @@ void updatE() {
 }
 ////////////////////////////////////////////////////ENDMATRIX
 ////////////////////////////////////////////////////SERIALNUMBER
+// Поле серийного номера до '-' или конца строки; dst == NULL — пропустить поле
+void readSerialField(const char *raw, byte &p, char *dst, byte size) {
+  byte n = 0;
+  while (p < SERIAL_RAW_SIZE && raw[p] != '-' && raw[p] != 0) {
+    if (dst != NULL && n < size - 1)
+      dst[n++] = raw[p];
+    p++;
+  }
+  if (dst != NULL)
+    dst[n] = 0;
+  if (p < SERIAL_RAW_SIZE && raw[p] == '-')
+    p++;
+}
+
+// Чистая EEPROM (0xFF) или серийный номер не того вида дают пустые поля и MODEL_ID 9999
 void parseSerialNumber() {
-  EEPROM.get(SERIAL_ADDRESS, chararrSerialRaw);
-  int iPointer = 0;
-  while (chararrSerialRaw[iPointer] != '-') {
-    iPointer++;
-  }
-  iPointer++;
-  int iModelOffset = 0;
-  while (chararrSerialRaw[iPointer] != '-') {
-    chararrModel[iModelOffset] = chararrSerialRaw[iPointer];
-    iModelOffset++;
-    iPointer++;
-  }
-  iPointer++;
-
-  int iVersionOffset = 0;
-  while (chararrSerialRaw[iPointer] != '-') {
-    chararrVersion[iVersionOffset] = chararrSerialRaw[iPointer];
-    iVersionOffset++;
-    iPointer++;
-  }
-
-  iPointer++;
-
-  int iPartOffset = 0;
-  while (chararrSerialRaw[iPointer] != '-') {
-    chararrPart[iPartOffset] = chararrSerialRaw[iPointer];
-    iPartOffset++;
-    iPointer++;
-  }
-
-  iPointer++;
-
-  int iSerialOffset = 0;
-  while (chararrSerialRaw[iPointer] != 0 &&
-         (chararrSerialRaw[iPointer] >= '0' &&
-          chararrSerialRaw[iPointer] <= '9')) {
-    chararrSerial[iSerialOffset] = chararrSerialRaw[iPointer];
-    iSerialOffset++;
-    iPointer++;
-  }
+  char raw[SERIAL_RAW_SIZE];
+  EEPROM.get(SERIAL_ADDRESS, raw);
+  raw[SERIAL_RAW_SIZE - 1] = 0;
+  byte p = 0;
+  readSerialField(raw, p, NULL, 0);
+  readSerialField(raw, p, chararrModel, sizeof(chararrModel));
+  readSerialField(raw, p, chararrVersion, sizeof(chararrVersion));
+  readSerialField(raw, p, chararrPart, sizeof(chararrPart));
+  byte n = 0;
+  while (p < SERIAL_RAW_SIZE && raw[p] >= '0' && raw[p] <= '9' && n < sizeof(chararrSerial) - 1)
+    chararrSerial[n++] = raw[p++];
+  chararrSerial[n] = 0;
 
   if (strcmp(chararrModel, "R") == 0 && strcmp(chararrVersion, "1") == 0 &&
       (strcmp(chararrPart, "1") == 0 || strcmp(chararrPart, "2") == 0 ||
@@ -220,6 +145,8 @@ void parseSerialNumber() {
 // Эхо HC-SR04 без препятствия длится ~38 мс; дольше — спад ECHO потерян
 // (просадка питания от сервоприводов, сброс датчика посреди замера)
 #define SONIC_TIMEOUT_MS 60
+// Новый импульс не раньше: эхо прошлого импульса дало бы ложное короткое расстояние (паспорт HC-SR04)
+#define SONIC_CYCLE_MS 60
 // Нет ни одного достоверного замера столько мс — отдаём 255 («нет данных»), а не старое значение
 #define SONIC_STALE_MS 300
 // Ближе 2 см HC-SR04 не меряет: 0 и 1 — помеха
@@ -229,6 +156,7 @@ int dist = 0;
 unsigned char sonicLast[3] = {0, 0, 0};
 unsigned char sonicCount = 0;
 unsigned long sonicValidMs = 0;
+bool sonicTaken = false;
 HC_SR04 sensor(PIN_SONIC_TRIG, PIN_SONIC_ECHO, ECHO_INT);
 
 unsigned char median3(unsigned char a, unsigned char b, unsigned char c) {
@@ -239,19 +167,26 @@ unsigned char median3(unsigned char a, unsigned char b, unsigned char c) {
 
 int getDist() {
   if (sensor.isFinished()) {
-    unsigned int range = sensor.getRange();
-    if (range >= SONIC_MIN_CM) {
-      sonicLast[0] = sonicLast[1];
-      sonicLast[1] = sonicLast[2];
-      sonicLast[2] = range;
-      if (sonicCount < 3) sonicCount++;
-      // Медиана трёх замеров отсекает одиночные выбросы при работе моторов
-      dist = sonicCount < 3 ? range : median3(sonicLast[0], sonicLast[1], sonicLast[2]);
-      sonicValidMs = millis();
+    if (!sonicTaken) {
+      sonicTaken = true;
+      unsigned int range = sensor.getRange();
+      if (range >= SONIC_MIN_CM) {
+        sonicLast[0] = sonicLast[1];
+        sonicLast[1] = sonicLast[2];
+        sonicLast[2] = range;
+        if (sonicCount < 3) sonicCount++;
+        // Медиана трёх замеров отсекает одиночные выбросы при работе моторов
+        dist = sonicCount < 3 ? range : median3(sonicLast[0], sonicLast[1], sonicLast[2]);
+        sonicValidMs = millis();
+      }
     }
-    sensor.start();
+    if (sensor.elapsedMs() >= SONIC_CYCLE_MS) {
+      sonicTaken = false;
+      sensor.start();
+    }
   } else if (sensor.elapsedMs() > SONIC_TIMEOUT_MS) {
     // Без перезапуска замер ждал бы спада ECHO вечно, и dist застывал до перезагрузки
+    sonicTaken = false;
     sensor.start();
   }
   if (millis() - sonicValidMs > SONIC_STALE_MS) {
@@ -261,51 +196,93 @@ int getDist() {
   return dist;
 }
 ////////////////////////////////////////////////////ENDULTRASONIC]
-///////////////////////////////////////////////////HANDS
-Servo HandL;
-Servo HandR;
-///////////////////////////////////////////////////ENDHANDS
+///////////////////////////////////////////////////SERVOS
+#define SERVO_COUNT 6
+// Шаг меню скорости, мс на градус
+#define SPEED_STEP_MS 5
+// Быстрее сервопривод не поворачивает (SG90/MG90S: 0,1 с на 60°). Без этого «очень быстро»
+// задавало бы 1 мс на градус: цель убегала вперёд мотора, и «моторы едут» гасло до конца движения
+#define SERVO_MIN_STEP_MS 2
+// Моторы включаются по одному: иначе рывок всех шести в 90° при старте роняет слабое питание USB
+#define SERVO_ATTACH_GAP_MS 150
+
+struct Joint {
+  Servo servo;
+  int pos;
+  int target;
+  byte stepMs; // мс на градус по команде
+  unsigned long nextMs;
+};
+
+Joint joints[SERVO_COUNT];
+const byte jointPins[SERVO_COUNT] = {PIN_LEFT_FOOT, PIN_RIGHT_FOOT, PIN_LEFT_LEG, PIN_RIGHT_LEG,
+                                      PIN_LEFT_HAND, PIN_RIGHT_HAND};
+byte jointsAttached = 0;
+unsigned long lastAttachMs = 0;
+
+void moveJoint(byte index, byte angle, byte speed) {
+  // номер мотора приходит из блока как есть: 6 и 7 писали бы за конец массива
+  if (index >= SERVO_COUNT)
+    return;
+  joints[index].target = min(angle, 180);
+  joints[index].stepMs = speed % 8 * SPEED_STEP_MS;
+  joints[index].nextMs = millis();
+}
+
+bool jointsMoving() {
+  for (byte n = 0; n < SERVO_COUNT; n++) {
+    if (joints[n].pos != joints[n].target)
+      return true;
+  }
+  return false;
+}
+
+void updateJoint(byte index, unsigned long now) {
+  Joint &joint = joints[index];
+  if (joint.pos == joint.target || (long)(now - joint.nextMs) < 0)
+    return;
+  joint.pos += joint.target > joint.pos ? 1 : -1;
+  joint.servo.write(joint.pos);
+  joint.nextMs = now + max(joint.stepMs + 1, SERVO_MIN_STEP_MS);
+}
+
+void updateJoints(unsigned long now) {
+  if (jointsAttached < SERVO_COUNT && now - lastAttachMs >= SERVO_ATTACH_GAP_MS) {
+    joints[jointsAttached].servo.attach(jointPins[jointsAttached]);
+    jointsAttached++;
+    lastAttachMs = now;
+  }
+  for (byte n = 0; n < SERVO_COUNT; n++)
+    updateJoint(n, now);
+}
+///////////////////////////////////////////////////ENDSERVOS
+// Второй байт ответа: бит 0 — микрофон, бит 1 — моторы ещё едут
 void printSensors() {
   Serial.write('#');
   Serial.write(getDist());
+  byte flags = 0;
   if (analogRead(PIN_MICROPHONE) > 100)
-    Serial.write(1);
-  else
-    Serial.write(0);
+    flags |= 1;
+  if (jointsMoving())
+    flags |= 2;
+  Serial.write(flags);
 }
-Servo myservo[6];
-int pos[6];
-int need_pos[6];
-unsigned long times[6];
+
 void setup() {
-  myservo[0].attach(14);
-  myservo[1].attach(15);
-  myservo[2].attach(16);
-  myservo[3].attach(17);
-  myservo[4].attach(7);
-  myservo[5].attach(8);
-  for (times[0] = 0; times[0] < 6; times[0]++) {
-    myservo[times[0]].write(90);
-    need_pos[times[0]] = 90;
-    pos[times[0]] = 90;
+  for (byte n = 0; n < SERVO_COUNT; n++) {
+    joints[n].servo.write(90);
+    joints[n].pos = 90;
+    joints[n].target = 90;
   }
   parseSerialNumber();
   sensor.begin();
   Serial.begin(SERIAL_SPEED);
   // Даём CH340/драйверу время корректно поднять линию после ресета
   delay(200);
-  EEPROM.get(0, chararrSerialRaw);
-  // Serial.print("robot id is: ");
-  // Serial.println(chararrSerialRaw);
 
   pinMode(PIN_R, OUTPUT);
   pinMode(PIN_G, OUTPUT);
   pinMode(PIN_B, OUTPUT);
-
-  pinMode(PIN_LEFT_LEG, OUTPUT);
-  pinMode(PIN_RIGHT_LEG, OUTPUT);
-  pinMode(PIN_LEFT_FOOT, OUTPUT);
-  pinMode(PIN_RIGHT_FOOT, OUTPUT);
 
   pinMode(PIN_MATRIX_CLK, OUTPUT);
   pinMode(PIN_MATRIX_CS, OUTPUT);
@@ -317,19 +294,19 @@ void setup() {
   delay(50);
   Init_MAX7219();
   cleaR();
-  while (!Serial)
-    continue;
   sensor.start();
 }
 
-byte bytearrayData[20];
+byte bytearrayData[8];
 byte byteDataTail = 0;
 byte command = 0;
-byte diod = 1;
-byte zz = 0;
-byte turn_speed = 0;
+unsigned long lastByteMs = 0;
+// tone() занимает Timer2, а на нём ШИМ красного канала носа (пин 3): после ноты цвет возвращаем
+byte noseRed = 0;
+unsigned long noteEndMs = 0;
 bool identificationSent = false;
 unsigned long identStartMs = 0;
+unsigned long lastIdentMs = 0;
 const unsigned long IDENT_SPAM_WINDOW_MS = 3000;
 const unsigned long IDENT_SPAM_PERIOD_MS = 300;
 
@@ -377,67 +354,28 @@ void loop() {
     if (nowMs > 300) { // не шлём в самые первые 300 мс
       sendIdentification();
       identStartMs = nowMs;
+      lastIdentMs = nowMs;
       identificationSent = true;
     }
   } else if (nowMs - identStartMs < IDENT_SPAM_WINDOW_MS) {
     // В течение окна спамим идентификацию, чтобы хост наверняка поймал хотя бы один пакет.
-    static unsigned long lastIdentMs = 0;
     if (nowMs - lastIdentMs >= IDENT_SPAM_PERIOD_MS) {
       sendIdentification();
       lastIdentMs = nowMs;
     }
   }
-  for (zz = 0; zz < 6; zz++) {
-    if ((need_pos[zz] != pos[zz]) && (millis() > times[zz])) {
-      if (need_pos[zz] > pos[zz])
-        pos[zz]++;
-      else
-        pos[zz]--;
-      times[zz] = millis() + turn_speed;
-    }
-    myservo[zz].write(pos[zz]);
+  updateJoints(nowMs);
+  if (noteEndMs != 0 && (long)(nowMs - noteEndMs) >= 0) {
+    noteEndMs = 0;
+    analogWrite(PIN_R, noseRed);
   }
-  // Serial.println(getDist());
-  // printSensors();
-  //  HandL.write(90);
-  //  delay(100);
-  // HandR.write(0);
-  // delay(100);
-  // Otto.jump(2,300);
-  // for (k=0;k<5;k++)
-  // Otto.updown(1,1000,20);//float steps=1, int T=1000, int h = 20
-  // Otto.jitter(5,500, 40);
-  // HandR.write(180);
-  // HandL.write(180);
-  /// analogWrite(3,180);
-  // delay(100);
-  //   Otto.crusaito(10);
-  //    Otto.flapping(10);
-  //  Otto.walk(10,125,FORWARD);
-
-  // TODO Otto.tiptoeSwing();//float steps=1, int T=900, int h=20
-  // for (k=0;k<5;k++)
-  // Otto.jitter(5,100, 40);//float steps=1, int T=500, int h=20
-  //  Otto.ascendingTurn();//float steps=1, int T=900, int h=20
-  //  for (k=0;k<5;k++)
-  // Otto.shakeLeg ();//int steps=1, int T = 2000, int dir=RIGHT);
-  // forw/back
-  // TODO TODO Otto.crusaito();//float steps=1, int T=900, int h=20, int
-  // dir=FORWARD
-  // TODO TODO Otto.flapping(1,1000,);//float steps=1, int T=1000, int h=20, int
-  // dir=FORWARD
-  // TODO TODO Otto.walk(10,125,FORWARD);
-  // left/right
-  // TODO TODO Otto.turn();//float steps=4, int T=2000, int dir = LEFT
-  // TODO TODO
-  // for (k=0;k<5;k++)
-  // Otto.turn(3,1000);
-  //  Otto.bend (3,1000);//int steps=1, int T=1400, int dir=LEFT
-  // TODO TODO Otto.moonwalker();//float steps=1, int T=900, int h=20, int
-  // dir=LEFT
+  if (commandState != COMMAND_STATE_WAITING_COMMAND && nowMs - lastByteMs > COMMAND_BYTE_TIMEOUT_MS) {
+    commandState = COMMAND_STATE_WAITING_COMMAND;
+    byteDataTail = 0;
+  }
   if (Serial.available()) {
     byte b = Serial.read();
-    // Serial.println(";");Serial.println(b);Serial.println(byteDataTail);Serial.println(";");
+    lastByteMs = nowMs;
     if (commandState == COMMAND_STATE_WAITING_COMMAND) {
       switch (b) {
       case ' ': {
@@ -447,16 +385,6 @@ void loop() {
       case 'a': {
         command = b;
         commandState = COMMAND_STATE_WAITING_CRC;
-        break;
-      }
-      case 'b': { // staying
-        command = b;
-        commandState = COMMAND_STATE_WAITING_DATA;
-        break;
-      }
-      case 'c': { // moving forv/back
-        command = b;
-        commandState = COMMAND_STATE_WAITING_DATA;
         break;
       }
       case 'd': { // 1 led change
@@ -469,27 +397,12 @@ void loop() {
         commandState = COMMAND_STATE_WAITING_DATA;
         break;
       }
-      case 'f': { // set default picture
-        command = b;
-        commandState = COMMAND_STATE_WAITING_DATA;
-        break;
-      }
       case 'g': { // nose colour
         command = b;
         commandState = COMMAND_STATE_WAITING_DATA;
         break;
       }
       case 'h': { // play note
-        command = b;
-        commandState = COMMAND_STATE_WAITING_DATA;
-        break;
-      }
-      case 'i': { // set hands
-        command = b;
-        commandState = COMMAND_STATE_WAITING_DATA;
-        break;
-      }
-      case 'j': { // if needed
         command = b;
         commandState = COMMAND_STATE_WAITING_DATA;
         break;
@@ -512,22 +425,9 @@ void loop() {
       }
       }
     } else if (commandState == COMMAND_STATE_WAITING_DATA) {
-      bytearrayData[byteDataTail] = b;
-      byteDataTail++;
-      // Serial.println(b);
+      if (byteDataTail < sizeof(bytearrayData))
+        bytearrayData[byteDataTail++] = b;
       switch (command) {
-      case 'b': {
-        if (byteDataTail > 3) {
-          commandState = COMMAND_STATE_WAITING_CRC;
-        }
-        break;
-      }
-      case 'c': {
-        if (byteDataTail > 3) {
-          commandState = COMMAND_STATE_WAITING_CRC;
-        }
-        break;
-      }
       case 'd': {
         if (byteDataTail > 0) {
           commandState = COMMAND_STATE_WAITING_CRC;
@@ -540,12 +440,6 @@ void loop() {
         }
         break;
       }
-      case 'f': {
-        if (byteDataTail > 0) {
-          commandState = COMMAND_STATE_WAITING_CRC;
-        }
-        break;
-      }
       case 'g': {
         if (byteDataTail > 2) {
           commandState = COMMAND_STATE_WAITING_CRC;
@@ -554,18 +448,6 @@ void loop() {
       }
       case 'h': {
         if (byteDataTail > 1) {
-          commandState = COMMAND_STATE_WAITING_CRC;
-        }
-        break;
-      }
-      case 'i': {
-        if (byteDataTail > 1) {
-          commandState = COMMAND_STATE_WAITING_CRC;
-        }
-        break;
-      }
-      case 'j': {
-        if (byteDataTail > 3) {
           commandState = COMMAND_STATE_WAITING_CRC;
         }
         break;
@@ -597,113 +479,7 @@ void loop() {
           printSensors();
           break;
         }
-          /*     case 'b':{
-                 int tim = 125 * bytearrayData[0];
-                 float steps = float(bytearrayData[1]);
-                 byte hshka= 2*(bytearrayData[2] >> 4);
-                 int chta = bytearrayData[2]%8;
-                 switch (chta) {
-                   case 0:
-                   {
-                     Otto.ascendingTurn(steps,tim,hshka);
-                     break;
-                   }
-                   case 1:
-                   {
-                     Otto.jitter(steps,tim,hshka);
-                     break;
-                   }
-                   case 2:
-                   {
-                     Otto.tiptoeSwing(steps,tim,hshka);
-                     break;
-                   }
-                   case 3:
-                   {
-                     Otto.swing(steps,tim,hshka);
-                     break;
-                   }
-                   case 4:
-                   {
-                     Otto.updown(steps,tim,hshka);
-                     break;
-                   }
-                   case 5:
-                   {
-
-                     break;
-                   }
-                   case 6:
-                   {
-
-                     break;
-                   }
-                   case 7:
-                   {
-
-                     break;
-                   }
-
-                 }
-                 printSensors();
-                 break;
-               }*//*
-              case 'c':  {
-                int tim = 125 * bytearrayData[0];
-                float steps = float(bytearrayData[1]);
-                int dir = bytearrayData[2]%16 >> 3;
-                if(!dir)
-                dir--;
-                byte hshka= 2*(bytearrayData[2] >> 4);
-                int chta = bytearrayData[2]%8;
-                switch (chta) {
-                  case 0:
-                  {
-                    Otto.jump(steps,tim);
-                    break;
-                  }
-                  case 1:
-                  {
-                    Otto.shakeLeg (steps,tim,dir);
-                    break;
-                  }
-                  case 2:
-                  {
-                    Otto.bend (steps,tim,dir);
-                    break;
-                  }
-                  case 3:
-                  {
-                     Otto.walk(steps,tim,dir);
-                    break;
-                  }
-                  case 4:
-                  {
-                    Otto.turn(steps,tim,dir);
-                    break;
-                  }
-                  case 5:
-                  {
-                    Otto.crusaito(steps,tim,hshka,dir);
-                    break;
-                  }
-                  case 6:
-                  {
-                    Otto.flapping(steps,tim,hshka,dir);
-                    break;
-                  }
-                  case 7:
-                  {
-                    Otto.moonwalker(steps,tim,hshka,dir);
-                    break;
-                  }
-
-                }
-                printSensors();
-                break;
-              }    */
         case 'd': { // 1 led
-          //  Serial.println(bytearrayData[0]);
           byte vkl = bitRead(bytearrayData[0], 0);
           byte str = bitRead(bytearrayData[0], 1) * 1 +
                      bitRead(bytearrayData[0], 2) * 2 +
@@ -711,85 +487,53 @@ void loop() {
           byte stolb = bitRead(bytearrayData[0], 4) * 1 +
                        bitRead(bytearrayData[0], 5) * 2 +
                        bitRead(bytearrayData[0], 6) * 4;
-          // Serial.println(vkl);
-          // Serial.println(str);
-          // Serial.println(stolb);
           bitWrite(now_led[7 - str], stolb, vkl);
           updatE();
           printSensors();
           break;
         }
         case 'e': { // set your pic
-          // Serial.println("e");
           for (i = 0; i < 8; i++)
             now_led[i] = bytearrayData[i];
           updatE();
           printSensors();
           break;
         }
-        case 'f': { // set default pic
-          // Serial.println(bytearrayData[0]);
-          // *now_led=*disp1[bytearrayData[0]];
-          for (i = 0; i < 8; i++)
-            now_led[i] = disp1[bytearrayData[0]][i];
-          updatE();
-          printSensors();
-          break;
-        }
         case 'g': { // nose
-          // Serial.println(bytearrayData[0]);Serial.print(" ");
-          // Serial.print(bitRead(bytearrayData[0],0)); Serial.print(" ");
-          // Serial.print(bitRead(bytearrayData[0],1));  Serial.print(" ");
-          // Serial.println(bitRead(bytearrayData[0],2));
-          analogWrite(PIN_R, bytearrayData[0]); // rgb
+          noseRed = bytearrayData[0];
+          analogWrite(PIN_R, noseRed); // rgb
           analogWrite(PIN_G, bytearrayData[1]); // rgb
           analogWrite(PIN_B, bytearrayData[2]); // rgb
-          // analogWrite(A2, 0);//rgb
           printSensors();
           break;
         }
         case 'h': { // note
-          int note = bytearrayData[0] + (bytearrayData[1] >> 4) * 16;
-          int dura = bytearrayData[1] % 16;
-          tone(13, note, 250 * dura);
-          printSensors();
-          break;
-        }
-        case 'i': { // hands
-          HandL.write(bytearrayData[0]);
-          HandR.write(bytearrayData[1]);
-          printSensors();
-          break;
-        }
-        case 'j': { // reserved
+          // хост: первый байт — младшие 8 бит частоты, во втором старший полубайт — старшие биты, младший — длительность в четвертях секунды
+          unsigned int note = bytearrayData[0] + (bytearrayData[1] >> 4) * 256;
+          byte dura = bytearrayData[1] % 16;
+          if (dura == 0 || note == 0) {
+            noTone(PIN_BUZZER);
+          } else {
+            tone(PIN_BUZZER, note, 250 * dura);
+            noteEndMs = millis() + 250UL * dura;
+          }
           printSensors();
           break;
         }
         case 's': {
-          byte serv_num = bytearrayData[0] % 8; // last 3
-          turn_speed = (bytearrayData[0] >> 3) % 8 * 5;
-          need_pos[serv_num] = bytearrayData[1];
-          // a[0]=bytearrayData[1];
-          // a[1]=bytearrayData[2];
-          // a[2]=bytearrayData[3];
-          //  a[3]=bytearrayData[4];
-          //   Otto._moveServos(tim,a);
+          moveJoint(bytearrayData[0] % 8, bytearrayData[1], bytearrayData[0] >> 3);
           printSensors();
           break;
         }
         case 'z': {
-          turn_speed = bytearrayData[4] % 8 * 5;
-          need_pos[0] = bytearrayData[0];
-          need_pos[1] = bytearrayData[1];
-          need_pos[2] = bytearrayData[2];
-          need_pos[3] = bytearrayData[3];
+          for (byte n = 0; n < 4; n++)
+            moveJoint(n, bytearrayData[n], bytearrayData[4]);
           printSensors();
           break;
         }
         case 'y': {
-          turn_speed = bytearrayData[2] % 8 * 5;
-          need_pos[4] = bytearrayData[0];
-          need_pos[5] = bytearrayData[1];
+          moveJoint(4, bytearrayData[0], bytearrayData[2]);
+          moveJoint(5, bytearrayData[1], bytearrayData[2]);
           printSensors();
           break;
         }
@@ -800,4 +544,3 @@ void loop() {
     }
   }
 }
-//*/
